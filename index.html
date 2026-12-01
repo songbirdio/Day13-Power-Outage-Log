@@ -1,0 +1,1427 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#f8f5ef" id="themeMeta" />
+    <title>Power Log: track every blackout</title>
+
+    <!-- =====================================================
+       CSS: how the page LOOKS
+       Milk paper by day. When the light goes off, the whole page
+       fades to night. That is done with registered CSS variables
+       (@property), so even COLOURS can animate smoothly.
+       ===================================================== -->
+    <style>
+      /* ----- ADVANCED CSS 1: @property ----------------------------------
+       Normally the browser cannot animate a custom variable. Registering it
+       with a type (<color> or <number>) tells the browser how to blend it,
+       so "transition: --bg 1s" fades the colour. */
+      @property --bg {
+        syntax: "<color>";
+        inherits: true;
+        initial-value: #f8f5ef;
+      }
+      @property --surface {
+        syntax: "<color>";
+        inherits: true;
+        initial-value: #ffffff;
+      }
+      @property --ink {
+        syntax: "<color>";
+        inherits: true;
+        initial-value: #14161a;
+      }
+      @property --muted {
+        syntax: "<color>";
+        inherits: true;
+        initial-value: #6f6a60;
+      }
+      @property --faint {
+        syntax: "<color>";
+        inherits: true;
+        initial-value: #a39d90;
+      }
+      @property --line {
+        syntax: "<color>";
+        inherits: true;
+        initial-value: #e7e1d5;
+      }
+      @property --accent {
+        syntax: "<color>";
+        inherits: true;
+        initial-value: #c2780a;
+      }
+      @property --soft {
+        syntax: "<color>";
+        inherits: true;
+        initial-value: #fbf0d9;
+      }
+      @property --p {
+        syntax: "<number>";
+        inherits: false;
+        initial-value: 0;
+      } /* ring fill, 0 to 100 */
+
+      :root {
+        --bg: #f8f5ef;
+        --surface: #ffffff;
+        --ink: #14161a;
+        --muted: #6f6a60;
+        --faint: #a39d90;
+        --line: #e7e1d5;
+        --accent: #c2780a;
+        --soft: #fbf0d9;
+        --bad: #c8382f;
+        --shadow-sm:
+          0 1px 2px rgba(40, 30, 10, 0.07), 0 1px 1px rgba(40, 30, 10, 0.04);
+        --shadow-md: 0 8px 28px rgba(40, 30, 10, 0.1);
+        --shadow-lg: 0 24px 60px rgba(40, 30, 10, 0.22);
+        --ease: cubic-bezier(0.22, 1, 0.36, 1);
+        transition:
+          --bg 1s ease,
+          --surface 1s ease,
+          --ink 1s ease,
+          --muted 1s ease,
+          --faint 1s ease,
+          --line 1s ease,
+          --accent 1s ease,
+          --soft 1s ease;
+      }
+      /* Night mode: the same variables, new values. The transition above does the fading. */
+      :root.off {
+        --bg: #14120e;
+        --surface: #1e1b15;
+        --ink: #f7f0e1;
+        --muted: #aaa28f;
+        --faint: #7e7766;
+        --line: #2e2a20;
+        --accent: #f6b042;
+        --soft: #3a2d12;
+        --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+        --shadow-md: 0 8px 28px rgba(0, 0, 0, 0.5);
+      }
+
+      * {
+        box-sizing: border-box;
+        -webkit-tap-highlight-color: transparent;
+      }
+      html {
+        background: var(--bg);
+        scroll-behavior: smooth;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        padding-bottom: 70px;
+        font-family:
+          system-ui,
+          -apple-system,
+          "Segoe UI",
+          Roboto,
+          "Helvetica Neue",
+          Arial,
+          sans-serif;
+        font-size: 15px;
+        line-height: 1.45;
+        color: var(--ink);
+        -webkit-font-smoothing: antialiased;
+        font-variant-numeric: tabular-nums;
+        background:
+          radial-gradient(
+            900px 420px at 90% -10%,
+            color-mix(in srgb, var(--accent) 12%, transparent),
+            transparent 60%
+          ),
+          var(--bg);
+      }
+      .wrap {
+        max-width: 560px;
+        margin: 0 auto;
+        padding: 0 22px;
+      }
+      .wrap > * + * {
+        margin-top: 16px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      svg.i {
+        width: 18px;
+        height: 18px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.7;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        display: block;
+        flex: none;
+      }
+
+      /* ---------- Header ---------- */
+      header {
+        padding: 34px 0 6px;
+      }
+      .eyebrow {
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        color: var(--accent);
+      }
+      h1 {
+        margin: 10px 0 0;
+        font-size: 42px;
+        line-height: 1.02;
+        font-weight: 650;
+        letter-spacing: -0.035em;
+      }
+      h1 .mask {
+        display: inline-block;
+        overflow: hidden;
+        vertical-align: top;
+        padding-bottom: 6px;
+        margin-bottom: -6px;
+      }
+      h1 .mask span {
+        display: inline-block;
+        transform: translateY(110%);
+        animation: rise 0.9s var(--ease) forwards;
+      }
+      h1 .mask:nth-child(2) span {
+        animation-delay: 0.08s;
+        color: var(--faint);
+      }
+      .tagline {
+        margin: 12px 0 0;
+        color: var(--muted);
+        font-size: 16px;
+        max-width: 36ch;
+        animation: fadeUp 0.8s 0.25s var(--ease) backwards;
+      }
+      @keyframes rise {
+        to {
+          transform: none;
+        }
+      }
+      @keyframes fadeUp {
+        from {
+          opacity: 0;
+          transform: translateY(10px);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+
+      /* ----- ADVANCED CSS 2: scroll-driven animation --------------------
+       Each card fades up as it scrolls into view, with NO JavaScript.
+       Browsers that do not support it simply show the card normally. */
+      @supports (animation-timeline: view()) {
+        .reveal {
+          animation: reveal linear both;
+          animation-timeline: view();
+          animation-range: entry 0% entry 40%;
+        }
+      }
+      @keyframes reveal {
+        from {
+          opacity: 0;
+          transform: translateY(34px) scale(0.97);
+        }
+        to {
+          opacity: 1;
+          transform: none;
+        }
+      }
+
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 24px;
+        box-shadow: var(--shadow-sm);
+      }
+      .card h2 {
+        margin: 0;
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--faint);
+      }
+
+      /* ---------- Hero: the big ring ---------- */
+      .hero {
+        padding: 26px 22px 22px;
+        text-align: center;
+      }
+      /* ----- ADVANCED CSS 3: conic-gradient driven by an animatable number -----
+       --p goes from 0 to 100. The gradient paints that share of the circle. */
+      .ring {
+        --p: 0;
+        width: min(250px, 72vw);
+        aspect-ratio: 1;
+        margin: 0 auto;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        position: relative;
+        background: conic-gradient(
+          var(--accent) calc(var(--p) * 1%),
+          var(--line) 0
+        );
+        transition: --p 1.4s var(--ease);
+      }
+      .ring::before {
+        content: "";
+        position: absolute;
+        inset: 14px;
+        border-radius: 50%;
+        background: var(--surface);
+        box-shadow: inset 0 2px 12px rgba(0, 0, 0, 0.06);
+      }
+      .ring-in {
+        position: relative;
+        display: grid;
+        gap: 6px;
+        justify-items: center;
+      }
+      .state {
+        font-size: 15px;
+        font-weight: 650;
+        letter-spacing: 0.02em;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .dot {
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        background: #1f9d62;
+        box-shadow: 0 0 0 0 rgba(31, 157, 98, 0.5);
+        animation: ping 2.4s infinite;
+      }
+      :root.off .dot {
+        background: var(--accent);
+        box-shadow: 0 0 0 0 rgba(246, 176, 66, 0.6);
+      }
+      @keyframes ping {
+        70% {
+          box-shadow: 0 0 0 12px transparent;
+        }
+        100% {
+          box-shadow: 0 0 0 0 transparent;
+        }
+      }
+      .clock {
+        font-size: 44px;
+        font-weight: 300;
+        letter-spacing: -0.03em;
+        line-height: 1;
+      }
+      .since {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .today-line {
+        margin-top: 18px;
+        font-size: 14px;
+        color: var(--muted);
+      }
+      .today-line b {
+        color: var(--ink);
+        font-weight: 650;
+      }
+
+      /* ---------- Buttons ---------- */
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        height: 58px;
+        padding: 0 26px 0 8px;
+        border: none;
+        border-radius: 999px;
+        background: var(--ink);
+        color: var(--bg);
+        font: inherit;
+        font-size: 16px;
+        font-weight: 650;
+        cursor: pointer;
+        margin-top: 22px;
+        box-shadow:
+          0 1px 0 rgba(255, 255, 255, 0.25) inset,
+          0 4px 0 color-mix(in srgb, var(--ink) 55%, #000),
+          0 14px 30px rgba(20, 22, 26, 0.25);
+        transition:
+          transform 0.15s var(--ease),
+          box-shadow 0.15s var(--ease),
+          background 0.6s,
+          color 0.6s;
+      }
+      .btn .b {
+        width: 42px;
+        height: 42px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: color-mix(in srgb, var(--bg) 18%, transparent);
+      }
+      .btn:active {
+        transform: translateY(3px);
+        box-shadow:
+          0 1px 0 rgba(255, 255, 255, 0.25) inset,
+          0 1px 0 color-mix(in srgb, var(--ink) 55%, #000),
+          0 6px 14px rgba(20, 22, 26, 0.25);
+      }
+      .btn.accent {
+        background: var(--accent);
+        color: #1a1200;
+      }
+      .btn.ghost {
+        background: var(--surface);
+        color: var(--ink);
+        border: 1px solid var(--line);
+        box-shadow: var(--shadow-sm);
+        height: 46px;
+        padding: 0 18px;
+        font-size: 14px;
+        margin-top: 0;
+      }
+      .btn.ghost:active {
+        transform: scale(0.97);
+      }
+      .btn.danger {
+        color: var(--bad);
+      }
+      .btn.block {
+        width: 100%;
+      }
+
+      /* ---------- Tiles (with a container query) ---------- */
+      .tiles {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 12px;
+        container-type: inline-size;
+      }
+      .tile {
+        padding: 16px 18px;
+      }
+      .tile .k {
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        color: var(--faint);
+      }
+      .tile .v {
+        margin-top: 8px;
+        font-size: 26px;
+        font-weight: 650;
+        letter-spacing: -0.02em;
+      }
+      .tile .s {
+        margin-top: 2px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      /* ----- ADVANCED CSS 4: container query ----------------------------
+       The text shrinks when the TILE AREA is narrow, not when the screen is. */
+      @container (max-width: 360px) {
+        .tile .v {
+          font-size: 22px;
+        }
+        .tile {
+          padding: 14px;
+        }
+      }
+      .your-turn {
+        padding: 18px 20px;
+        border-radius: 22px;
+        border: 1.5px dashed color-mix(in srgb, var(--faint) 70%, transparent);
+        color: var(--muted);
+        font-size: 14px;
+        line-height: 1.5;
+        background: color-mix(in srgb, var(--surface) 55%, transparent);
+      }
+      .your-turn b {
+        color: var(--ink);
+      }
+
+      /* ---------- Today timeline ---------- */
+      .block {
+        padding: 20px;
+      }
+      .tl {
+        position: relative;
+        height: 46px;
+        margin-top: 18px;
+        border-radius: 12px;
+        background: var(--line);
+        overflow: hidden;
+      }
+      .tl .seg {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        background: repeating-linear-gradient(
+          135deg,
+          var(--accent) 0 6px,
+          color-mix(in srgb, var(--accent) 75%, #000) 6px 12px
+        );
+        border-radius: 4px;
+        animation: grow-x 0.9s var(--ease) both;
+        transform-origin: left;
+      }
+      .tl .now {
+        position: absolute;
+        top: -4px;
+        bottom: -4px;
+        width: 2px;
+        background: var(--ink);
+      }
+      .tl-ticks {
+        display: flex;
+        justify-content: space-between;
+        margin-top: 8px;
+        font-size: 11.5px;
+        color: var(--faint);
+      }
+      .legend {
+        display: flex;
+        gap: 16px;
+        margin-top: 12px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .legend i {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 3px;
+        margin-right: 6px;
+        background: var(--accent);
+      }
+      .legend i.on {
+        background: var(--line);
+      }
+      @keyframes grow-x {
+        from {
+          transform: scaleX(0);
+        }
+      }
+
+      /* ---------- 7-day bars ---------- */
+      .bars {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        gap: 10px;
+        align-items: end;
+        height: 170px;
+        margin-top: 18px;
+      }
+      .col {
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+        align-items: center;
+        gap: 8px;
+        height: 100%;
+        min-width: 0;
+      }
+      .col .val {
+        font-size: 11.5px;
+        color: var(--muted);
+        height: 16px;
+      }
+      .col .bar {
+        width: 100%;
+        max-width: 38px;
+        border-radius: 10px 10px 4px 4px;
+        background: color-mix(in srgb, var(--accent) 45%, var(--line));
+        transform-origin: bottom;
+        animation: grow-y 0.9s var(--ease) both;
+        min-height: 4px;
+      }
+      .col.today .bar {
+        background: var(--accent);
+      }
+      .col .dl {
+        font-size: 11.5px;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--faint);
+      }
+      .col.today .dl {
+        color: var(--ink);
+        font-weight: 700;
+      }
+      @keyframes grow-y {
+        from {
+          transform: scaleY(0);
+        }
+      }
+
+      /* ---------- Log ---------- */
+      .log-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .day {
+        margin: 20px 0 6px;
+        font-size: 13px;
+        font-weight: 650;
+        color: var(--ink);
+        display: flex;
+        justify-content: space-between;
+      }
+      .day span {
+        color: var(--muted);
+        font-weight: 500;
+      }
+      .entry {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        width: 100%;
+        padding: 13px 0;
+        border: none;
+        border-top: 1px solid var(--line);
+        background: none;
+        color: var(--ink);
+        font: inherit;
+        text-align: left;
+        cursor: pointer;
+        view-transition-class: entry;
+      }
+      .entry .t {
+        flex: 1;
+        font-size: 15.5px;
+        font-weight: 550;
+      }
+      .entry .t small {
+        display: block;
+        font-size: 12.5px;
+        font-weight: 400;
+        color: var(--muted);
+        margin-top: 2px;
+      }
+      .entry .dur {
+        font-weight: 650;
+      }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 99px;
+        font-size: 12px;
+        font-weight: 650;
+        background: var(--soft);
+        color: var(--accent);
+      }
+      .pill::before {
+        content: "";
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: currentColor;
+        animation: ping 1.6s infinite;
+      }
+      .empty {
+        text-align: center;
+        color: var(--muted);
+        padding: 26px 10px 6px;
+        line-height: 1.6;
+      }
+      .empty .btn {
+        margin: 16px auto 0;
+      }
+
+      /* ---------- Dialog ---------- */
+      dialog {
+        border: none;
+        padding: 0;
+        background: transparent;
+        color: var(--ink);
+        width: 100%;
+        max-width: 560px;
+        margin: auto auto 0;
+        max-height: 94vh;
+        overflow: visible;
+      }
+      dialog::backdrop {
+        background: rgba(20, 16, 8, 0.45);
+        -webkit-backdrop-filter: blur(6px);
+        backdrop-filter: blur(6px);
+      }
+      dialog[open] {
+        animation: sheetIn 0.55s var(--ease);
+      }
+      @keyframes sheetIn {
+        from {
+          transform: translateY(60px) scale(0.98);
+          opacity: 0;
+        }
+      }
+      .sheet {
+        max-height: 92vh;
+        overflow-y: auto;
+        padding: 12px 22px calc(26px + env(safe-area-inset-bottom));
+        border-radius: 28px 28px 0 0;
+        background: var(--bg);
+        border: 1px solid var(--line);
+        border-bottom: none;
+        box-shadow: var(--shadow-lg);
+      }
+      .grab {
+        width: 40px;
+        height: 5px;
+        border-radius: 9px;
+        background: var(--line);
+        margin: 0 auto 18px;
+      }
+      .sheet h2 {
+        margin: 0 0 6px;
+        font-size: 24px;
+        font-weight: 650;
+        letter-spacing: -0.02em;
+        text-transform: none;
+        color: var(--ink);
+      }
+      .sheet .sub {
+        margin: 0;
+        color: var(--muted);
+      }
+      label {
+        display: block;
+        margin: 16px 0 8px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--muted);
+      }
+      .field {
+        width: 100%;
+        height: 52px;
+        padding: 0 14px;
+        border-radius: 14px;
+        border: 1px solid var(--line);
+        background: var(--surface);
+        color: var(--ink);
+        font: inherit;
+        font-size: 16px;
+        color-scheme: light dark;
+      }
+      .field:focus {
+        outline: none;
+        border-color: var(--ink);
+        box-shadow: 0 0 0 4px color-mix(in srgb, var(--ink) 10%, transparent);
+      }
+      .hint {
+        min-height: 20px;
+        margin-top: 12px;
+        font-size: 14px;
+        color: var(--muted);
+      }
+      .hint.bad {
+        color: var(--bad);
+      }
+      .actions {
+        display: grid;
+        gap: 12px;
+        margin-top: 18px;
+      }
+      .actions .btn {
+        margin-top: 0;
+      }
+
+      .toast {
+        position: fixed;
+        left: 50%;
+        bottom: calc(26px + env(safe-area-inset-bottom));
+        z-index: 100;
+        transform: translate(-50%, 30px);
+        opacity: 0;
+        pointer-events: none;
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        padding: 13px 18px 13px 20px;
+        border-radius: 14px;
+        background: var(--ink);
+        color: var(--bg);
+        font-size: 14px;
+        font-weight: 500;
+        box-shadow: var(--shadow-lg);
+        transition:
+          transform 0.45s var(--ease),
+          opacity 0.3s;
+        max-width: 92vw;
+      }
+      .toast.show {
+        transform: translate(-50%, 0);
+        opacity: 1;
+        pointer-events: auto;
+      }
+      .toast button {
+        border: none;
+        background: none;
+        color: var(--accent);
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+        padding: 4px;
+      }
+
+      ::view-transition-group(*.entry) {
+        animation-duration: 0.5s;
+        animation-timing-function: var(--ease);
+      }
+      ::view-transition-old(*.entry):only-child {
+        animation: vtOut 0.3s ease both;
+      }
+      ::view-transition-new(*.entry):only-child {
+        animation: vtIn 0.5s var(--ease) both;
+      }
+      @keyframes vtIn {
+        from {
+          opacity: 0;
+          transform: translateY(12px);
+        }
+      }
+      @keyframes vtOut {
+        to {
+          opacity: 0;
+          transform: translateX(-14px);
+        }
+      }
+      ::view-transition-old(root),
+      ::view-transition-new(root) {
+        animation-duration: 0.01ms;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        *,
+        ::view-transition-group(*) {
+          animation-duration: 0.01ms !important;
+          transition-duration: 0.01ms !important;
+        }
+      }
+    </style>
+  </head>
+
+  <body>
+    <!-- =====================================================
+       HTML: the STRUCTURE of the page
+       ===================================================== -->
+    <div class="wrap">
+      <header>
+        <div class="eyebrow">Port Harcourt</div>
+        <h1>
+          <span class="mask"><span>Power</span></span>
+          <span class="mask"><span>Log</span></span>
+        </h1>
+        <p class="tagline">
+          One tap when the light goes. One tap when it comes back. See the real
+          picture.
+        </p>
+      </header>
+
+      <!-- The live status ring and the one big button -->
+      <section class="card hero reveal">
+        <div class="ring" id="ring">
+          <div class="ring-in">
+            <div class="state">
+              <span class="dot"></span><span id="stateText">Light is on</span>
+            </div>
+            <div class="clock" id="clock">00:00:00</div>
+            <div class="since" id="sinceText">since you started</div>
+          </div>
+        </div>
+        <button class="btn block" type="button" id="mainBtn">
+          <span class="b" id="mainIcon"></span
+          ><span id="mainLabel">Light went off</span>
+        </button>
+        <div class="today-line" id="todayLine"></div>
+      </section>
+
+      <section class="tiles" id="tiles"></section>
+      <div id="longest"></div>
+
+      <section class="card block reveal">
+        <h2>Today, hour by hour</h2>
+        <div class="tl" id="tl"></div>
+        <div class="tl-ticks">
+          <span>12am</span><span>6am</span><span>12pm</span><span>6pm</span
+          ><span>12am</span>
+        </div>
+        <div class="legend">
+          <span><i></i>No light</span><span><i class="on"></i>Light on</span>
+        </div>
+      </section>
+
+      <section class="card block reveal">
+        <h2>Last 7 days, hours without light</h2>
+        <div class="bars" id="bars"></div>
+      </section>
+
+      <section class="card block reveal">
+        <div class="log-head">
+          <h2>Your log</h2>
+          <button class="btn ghost" type="button" id="addBtn">
+            Add a missed outage
+          </button>
+        </div>
+        <div id="log"></div>
+      </section>
+    </div>
+
+    <!-- Add / edit dialog -->
+    <dialog id="dlg">
+      <form class="sheet" id="form" autocomplete="off">
+        <div class="grab"></div>
+        <h2 id="dlgTitle">Add a missed outage</h2>
+        <p class="sub">
+          Forgot to tap? Enter when the light went and when it came back.
+        </p>
+        <label for="fStart">Light went off</label>
+        <input class="field" id="fStart" type="datetime-local" />
+        <label for="fEnd">Light came back</label>
+        <input class="field" id="fEnd" type="datetime-local" />
+        <div class="hint" id="hint"></div>
+        <div class="actions">
+          <button class="btn block" type="submit" style="padding: 0 26px">
+            <span class="b" id="saveIcon"></span>Save
+          </button>
+          <button
+            class="btn ghost danger block"
+            type="button"
+            id="delBtn"
+            hidden
+          >
+            Delete this outage
+          </button>
+        </div>
+      </form>
+    </dialog>
+    <div class="toast" id="toast"></div>
+
+    <!-- =====================================================
+       JavaScript: the BRAIN of the app
+
+       Today's lesson: DATES AND TIME.
+       A computer stores a moment as ONE number: how many milliseconds
+       have passed since 1 January 1970. Date.now() gives you that number.
+       To measure how long something lasted, you subtract two of them:
+             const lasted = end - start;      // milliseconds
+       That one idea powers this whole app.
+
+       CODE TOUR (read in this order):
+         1. THE DATA          each outage is { start, end } in milliseconds
+         2. TIME TOOLS        dayStart(), overlap(), fmtDuration()
+         3. startOutage() and endOutage()    the two taps
+         4. STATS             how much light did you lose today and this week?
+         5. LIVE TIMER        setInterval() runs a function every second
+         6. DRAWING           timeline, bars, log
+         7. YOUR TURN         longestThisWeek()
+       ===================================================== -->
+    <script>
+      "use strict";
+
+      // =====================================================
+      // 1. THE DATA
+      //   outage = { id: "o1", start: 1764590400000, end: 1764597600000 }
+      //   end is null while the light is STILL off (an ongoing outage).
+      // =====================================================
+      const MIN = 60 * 1000,
+        HOUR = 60 * MIN,
+        DAY = 24 * HOUR; // sizes of time, in milliseconds
+      let state = { since: Date.now(), outages: [] }; // "since" = when you started using the app
+
+      const $ = (id) => document.getElementById(id);
+      const reduceMotion = () =>
+        matchMedia("(prefers-reduced-motion: reduce)").matches;
+      const uid = () =>
+        "o" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const ongoing = () => state.outages.find((o) => o.end === null); // the outage that has not ended, or undefined
+      const ICONS = {
+        bolt: '<path d="M13 3L5 13h6l-1 8 8-10h-6z"/>',
+        boltOff: '<path d="M13 3L8 9.5M5 13h6l-1 8 4-5M3 3l18 18"/>',
+        check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+      };
+      const icon = (name) =>
+        `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] ?? ""}</svg>`;
+
+      const KEY = "powerlog_v1";
+      function load() {
+        try {
+          const saved = JSON.parse(localStorage.getItem(KEY));
+          if (saved?.outages) state = saved;
+        } catch {
+          /* first visit */
+        }
+        if (!state.since) state.since = Date.now();
+      }
+      function save() {
+        try {
+          localStorage.setItem(KEY, JSON.stringify(state));
+        } catch {
+          toast("Could not save on this device");
+        }
+      }
+      function withTransition(change) {
+        if (!document.startViewTransition || reduceMotion()) return change();
+        return document.startViewTransition(change);
+      }
+
+      // =====================================================
+      // 2. TIME TOOLS
+      // =====================================================
+      // Midnight at the start of the day that contains this moment
+      function dayStart(ts) {
+        const d = new Date(ts);
+        d.setHours(0, 0, 0, 0);
+        return d.getTime();
+      }
+      // Midnight at the start of the NEXT day (using setDate, not "+ DAY", so it stays correct on odd days)
+      function nextDayStart(ts) {
+        const d = new Date(dayStart(ts));
+        d.setDate(d.getDate() + 1);
+        return d.getTime();
+      }
+
+      // How much do two time ranges overlap? Range A = a0 to a1, range B = b0 to b1.
+      // Picture two bars on a timeline: the overlap is where they cross.
+      //   latest start  = Math.max(a0, b0)      earliest end = Math.min(a1, b1)
+      //   overlap = earliest end - latest start  (never below zero)
+      function overlap(a0, a1, b0, b1) {
+        return Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
+      }
+
+      // Total milliseconds WITHOUT light between two moments.
+      // This is why an outage that crosses midnight is split correctly between two days.
+      function outageMs(from, to) {
+        const now = Date.now();
+        let total = 0;
+        for (const o of state.outages)
+          total += overlap(o.start, o.end ?? now, from, to); // end ?? now: an ongoing outage counts up to this second
+        return total;
+      }
+
+      function fmtDuration(ms) {
+        // 8040000 becomes "2h 14m"
+        const mins = Math.round(ms / MIN),
+          h = Math.floor(mins / 60),
+          m = mins % 60;
+        if (ms > 0 && mins === 0) return "<1m";
+        return h ? `${h}h ${String(m).padStart(2, "0")}m` : `${m}m`;
+      }
+      function fmtClock(ms) {
+        // 8040000 becomes "02:14:00"
+        const t = Math.max(0, Math.floor(ms / 1000)),
+          p = (n) => String(n).padStart(2, "0");
+        return `${p(Math.floor(t / 3600))}:${p(Math.floor((t % 3600) / 60))}:${p(t % 60)}`;
+      }
+      const fmtTime = (ts) =>
+        new Date(ts).toLocaleTimeString("en-GB", {
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+      const dayName = new Intl.DateTimeFormat("en-GB", {
+        weekday: "long",
+        day: "numeric",
+        month: "short",
+      });
+      function dayLabel(ts) {
+        const diff = Math.round((dayStart(Date.now()) - dayStart(ts)) / DAY);
+        return diff === 0
+          ? "Today"
+          : diff === 1
+            ? "Yesterday"
+            : dayName.format(ts);
+      }
+      // datetime-local inputs want "2026-12-01T14:30"
+      function toInput(ts) {
+        const d = new Date(ts - new Date(ts).getTimezoneOffset() * MIN);
+        return d.toISOString().slice(0, 16);
+      }
+
+      // =====================================================
+      // 3. THE TWO TAPS
+      // =====================================================
+      function startOutage() {
+        state.outages.push({ id: uid(), start: Date.now(), end: null }); // end: null means "still off"
+        save();
+        renderAll();
+        if (navigator.vibrate) navigator.vibrate([30, 40, 30]);
+      }
+      function endOutage() {
+        const o = ongoing();
+        o.end = Date.now(); // the light is back: record the moment
+        save();
+        renderAll();
+        toast(
+          `Light was off for ${fmtDuration(o.end - o.start)}`,
+          "Undo",
+          () => {
+            o.end = null;
+            save();
+            renderAll();
+          },
+        );
+        if (navigator.vibrate) navigator.vibrate(40);
+      }
+      $("mainBtn").addEventListener("click", () =>
+        ongoing() ? endOutage() : startOutage(),
+      );
+
+      // =====================================================
+      // 4. STATS
+      // =====================================================
+      // The last 7 days (today plus the 6 before), each as { start, end, ms }
+      function dayBuckets(n = 7) {
+        const list = [];
+        for (let i = n - 1; i >= 0; i--) {
+          const d = new Date();
+          d.setHours(0, 0, 0, 0);
+          d.setDate(d.getDate() - i);
+          const start = d.getTime(),
+            end = nextDayStart(start);
+          list.push({ start, end, ms: outageMs(start, end) });
+        }
+        return list;
+      }
+      function stats() {
+        const now = Date.now(),
+          buckets = dayBuckets(),
+          weekStart = buckets[0].start,
+          todayStart = buckets.at(-1).start;
+        // Uptime only counts the time you were actually tracking, so a new user is not told "100%" for days nobody logged.
+        const trackFrom = (from) => Math.max(from, state.since);
+        const uptime = (from) => {
+          const f = trackFrom(from),
+            span = Math.max(now - f, MIN);
+          return Math.max(
+            0,
+            Math.min(100, (1 - outageMs(f, now) / span) * 100),
+          );
+        };
+        return {
+          buckets,
+          weekStart,
+          todayStart,
+          now,
+          todayMs: outageMs(todayStart, now),
+          weekMs: outageMs(weekStart, now),
+          todayUp: uptime(todayStart),
+          weekUp: uptime(weekStart),
+          count: state.outages.filter(
+            (o) => overlap(o.start, o.end ?? now, weekStart, now) > 0,
+          ).length,
+        };
+      }
+
+      // =====================================================
+      // 5. THE LIVE TIMER
+      // setInterval(function, 1000) runs a function again and again, every 1000 ms.
+      //
+      //   BREAK IT: change 1000 to 100 at the bottom. The clock now ticks ten times faster to update.
+      // =====================================================
+      function tick() {
+        const o = ongoing(),
+          now = Date.now(),
+          s = stats();
+        const lastEnd = state.outages
+          .filter((x) => x.end)
+          .reduce((max, x) => Math.max(max, x.end), 0);
+        const since = o ? o.start : lastEnd || state.since;
+
+        document.documentElement.classList.toggle("off", !!o); // night mode when the light is off
+        $("themeMeta").content = o ? "#14120e" : "#f8f5ef";
+        $("stateText").textContent = o ? "Light is off" : "Light is on";
+        $("clock").textContent = fmtClock(now - since);
+        $("sinceText").textContent = o
+          ? `since ${fmtTime(o.start)}`
+          : lastEnd
+            ? `since it came back at ${fmtTime(lastEnd)}`
+            : "since you started logging";
+        $("ring").style.setProperty("--p", s.todayUp.toFixed(1)); // moves the ring (animated by CSS)
+        $("mainLabel").textContent = o ? "Light is back" : "Light went off";
+        $("mainBtn").className = "btn block" + (o ? " accent" : "");
+        $("mainIcon").innerHTML = icon(o ? "bolt" : "boltOff");
+        $("todayLine").innerHTML = s.todayMs
+          ? `Today: <b>${fmtDuration(s.todayMs)}</b> without light · power on <b>${Math.round(s.todayUp)}%</b>`
+          : "No outage so far today";
+        document.title = o
+          ? `Off ${fmtClock(now - o.start)} · Power Log`
+          : "Power Log";
+      }
+      setInterval(tick, 1000);
+      document.addEventListener("visibilitychange", () => {
+        if (!document.hidden) renderAll();
+      });
+
+      // =====================================================
+      // 6. DRAWING
+      // =====================================================
+      function renderTiles() {
+        const s = stats();
+        const parts = [
+          ["Today", fmtDuration(s.todayMs) || "0m", "without light"],
+          ["This week", fmtDuration(s.weekMs), "last 7 days"],
+          ["Outages", String(s.count), "this week"],
+          ["Power on", `${Math.round(s.weekUp)}%`, "of tracked time"],
+        ];
+        $("tiles").innerHTML = parts
+          .map(
+            ([k, v, sub]) =>
+              `<div class="card tile reveal"><div class="k">${k}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`,
+          )
+          .join("");
+      }
+
+      function renderTimeline() {
+        const s = stats(),
+          end = nextDayStart(s.todayStart),
+          span = end - s.todayStart;
+        const segs = state.outages
+          .map((o) => {
+            const a = Math.max(o.start, s.todayStart),
+              b = Math.min(o.end ?? s.now, end);
+            return b > a
+              ? `<div class="seg" style="left:${((a - s.todayStart) / span) * 100}%;width:${Math.max(0.6, ((b - a) / span) * 100)}%"></div>`
+              : "";
+          })
+          .join("");
+        $("tl").innerHTML =
+          segs +
+          `<div class="now" style="left:${((s.now - s.todayStart) / span) * 100}%"></div>`;
+      }
+
+      function renderBars() {
+        const s = stats(),
+          max = Math.max(8 * HOUR, ...s.buckets.map((b) => b.ms)); // scale: at least 8 hours tall
+        $("bars").innerHTML = s.buckets
+          .map((b, i) => {
+            const label = new Date(b.start)
+              .toLocaleDateString("en-GB", { weekday: "short" })
+              .slice(0, 3);
+            return `<div class="col ${i === 6 ? "today" : ""}"><div class="val">${b.ms ? (b.ms / HOUR).toFixed(1) + "h" : ""}</div><div class="bar" style="height:${b.ms ? Math.max(3, (b.ms / max) * 78) : 0}%"></div><div class="dl">${label}</div></div>`;
+          })
+          .join("");
+      }
+
+      function renderLog() {
+        const list = [...state.outages].sort((a, b) => b.start - a.start);
+        if (!list.length) {
+          $("log").innerHTML =
+            `<div class="empty">No outages logged yet.<br>Tap the big button next time the light goes.<br><button class="btn ghost" type="button" data-act="sample">Fill with a sample week</button></div>`;
+          return;
+        }
+        // Group the list by the day each outage started: a Map keeps the groups in order
+        const groups = new Map();
+        for (const o of list) {
+          const key = dayStart(o.start);
+          if (!groups.has(key)) groups.set(key, []);
+          groups.get(key).push(o);
+        }
+        $("log").innerHTML = [...groups]
+          .slice(0, 12)
+          .map(([key, outages]) => {
+            const total = outages.reduce(
+              (sum, o) =>
+                sum +
+                overlap(o.start, o.end ?? Date.now(), key, nextDayStart(key)),
+              0,
+            );
+            return (
+              `<div class="day">${dayLabel(key)}<span>${fmtDuration(total)} total</span></div>` +
+              outages
+                .map((o) => {
+                  const crosses =
+                    o.end && dayStart(o.end) !== dayStart(o.start);
+                  return `<button class="entry" type="button" data-id="${o.id}" style="view-transition-name: e-${o.id}">
+            <span class="t">${fmtTime(o.start)} to ${o.end ? fmtTime(o.end) : "now"}${crosses ? " (next day)" : ""}</span>
+            ${o.end ? `<span class="dur">${fmtDuration(o.end - o.start)}</span>` : `<span class="pill">Ongoing</span>`}</button>`;
+                })
+                .join("")
+            );
+          })
+          .join("");
+      }
+
+      // =====================================================
+      // 7. YOUR TURN: longestThisWeek()
+      //
+      // Return how long the LONGEST outage in the last 7 days lasted, in milliseconds.
+      // Return 0 if there were none. While this function returns null, the page shows a dashed box.
+      // The moment it returns a number, a "Longest outage" tile appears by itself.
+      //
+      // Hints:
+      //   1. The start of the 7-day window is:   const weekStart = stats().weekStart;
+      //   2. Loop through the outages:           for (const o of state.outages) { ... }
+      //   3. How long did one last?              const length = (o.end ?? Date.now()) - o.start;
+      //   4. Skip ones that ended before weekStart:   if ((o.end ?? Date.now()) < weekStart) continue;
+      //   5. Keep the biggest:                   longest = Math.max(longest, length);
+      // =====================================================
+      function longestThisWeek() {
+        return null; // replace this line with your code
+      }
+      function renderLongest() {
+        const ms = longestThisWeek();
+        $("longest").innerHTML =
+          ms === null
+            ? `<div class="your-turn reveal"><b>Your turn:</b> show the longest outage of the week here. Write the function <b>longestThisWeek()</b> in the script, and a tile will appear.</div>`
+            : `<div class="card tile reveal"><div class="k">Longest outage</div><div class="v">${fmtDuration(ms)}</div><div class="s">in the last 7 days</div></div>`;
+      }
+
+      function renderAll() {
+        renderTiles();
+        renderLongest();
+        renderTimeline();
+        renderBars();
+        renderLog();
+        tick();
+      }
+      setInterval(() => {
+        if (!document.hidden) {
+          renderTimeline();
+        }
+      }, 30000); // the "now" line moves every 30 seconds
+
+      // =====================================================
+      // EVENTS: the dialog, the log, the sample data
+      // =====================================================
+      const dlg = $("dlg");
+      let editingId = null;
+      function openForm(id) {
+        const o = id ? state.outages.find((x) => x.id === id) : null;
+        if (o && o.end === null)
+          return toast(
+            "This outage is still running. Tap the big button to end it.",
+          );
+        editingId = id ?? null;
+        $("dlgTitle").textContent = o ? "Edit outage" : "Add a missed outage";
+        $("fStart").value = toInput(o ? o.start : Date.now() - HOUR);
+        $("fEnd").value = toInput(o ? o.end : Date.now());
+        $("delBtn").hidden = !o;
+        $("hint").textContent = "";
+        $("hint").className = "hint";
+        dlg.showModal();
+      }
+      $("addBtn").addEventListener("click", () => openForm(null));
+      $("log").addEventListener("click", (e) => {
+        const entry = e.target.closest(".entry");
+        if (entry) return openForm(entry.dataset.id);
+        if (e.target.closest("[data-act='sample']")) loadSample();
+      });
+      $("form").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const start = new Date($("fStart").value).getTime(),
+          end = new Date($("fEnd").value).getTime();
+        const problem =
+          Number.isNaN(start) || Number.isNaN(end)
+            ? "Enter both times."
+            : end <= start
+              ? "The light must come back AFTER it went off."
+              : end > Date.now() + MIN
+                ? "That time is in the future."
+                : "";
+        if (problem) {
+          $("hint").textContent = problem;
+          $("hint").className = "hint bad";
+          return;
+        }
+        if (editingId) {
+          const o = state.outages.find((x) => x.id === editingId);
+          o.start = start;
+          o.end = end;
+        } else state.outages.push({ id: uid(), start, end });
+        state.since = Math.min(state.since, start); // you can only be "tracking" from your earliest outage onward
+        save();
+        dlg.close();
+        withTransition(renderAll);
+        toast(`Saved: ${fmtDuration(end - start)} without light`);
+      });
+      $("delBtn").addEventListener("click", () => {
+        const removed = state.outages.find((x) => x.id === editingId);
+        state.outages = state.outages.filter((x) => x.id !== editingId);
+        save();
+        dlg.close();
+        withTransition(renderAll);
+        toast("Outage deleted", "Undo", () => {
+          state.outages.push(removed);
+          save();
+          withTransition(renderAll);
+        });
+      });
+      dlg.addEventListener("click", (e) => {
+        if (e.target === dlg) dlg.close();
+      });
+
+      function loadSample() {
+        // Made-up example outages so you can see the charts working: [days ago, start hour, duration in hours]
+        const rows = [
+          [6, 9, 3.5],
+          [6, 20, 2],
+          [5, 14, 5],
+          [4, 6, 1.5],
+          [3, 11, 6],
+          [3, 22, 3.5],
+          [2, 8, 2.5],
+          [2, 17, 4],
+          [1, 13, 7],
+          [0, 5, 1.5],
+        ];
+        state.since = Date.now() - 7 * DAY;
+        for (const [ago, hour, dur] of rows) {
+          const d = new Date();
+          d.setHours(hour, 0, 0, 0);
+          d.setDate(d.getDate() - ago);
+          const start = d.getTime(),
+            end = Math.min(start + dur * HOUR, Date.now() - MIN);
+          if (end > start) state.outages.push({ id: uid(), start, end });
+        }
+        save();
+        withTransition(renderAll);
+        toast("Sample week added. These outages are made up.");
+      }
+
+      let toastTimer;
+      function toast(message, actionLabel, action) {
+        const t = $("toast");
+        t.replaceChildren(
+          Object.assign(document.createElement("span"), {
+            textContent: message,
+          }),
+        );
+        if (actionLabel) {
+          const b = Object.assign(document.createElement("button"), {
+            textContent: actionLabel,
+          });
+          b.onclick = () => {
+            action();
+            t.classList.remove("show");
+          };
+          t.append(b);
+        }
+        t.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => t.classList.remove("show"), 4500);
+      }
+
+      // START
+      $("saveIcon").innerHTML = icon("check");
+      load();
+      renderAll();
+    </script>
+  </body>
+</html>
